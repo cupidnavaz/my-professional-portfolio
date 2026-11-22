@@ -565,34 +565,21 @@ function mailtoFallback(subject, bodyText){
 })();
 
 // ==========================================================
-// PROJECT DETAIL MODAL — full case study viewer with carousel
+// PROJECT DETAIL MODAL — LinkedIn-style project overview:
+// media gallery (images + videos), rich-text sections,
+// documents, links. Works for CMS projects and the built-in demo data.
 // ==========================================================
 (function(){
   var overlay = document.getElementById('projectOverlay');
   if(!overlay) return; // modal markup not present on this page
+  var K = window.ProjectKit;
+  if(!K) return;       // project-kit.js is required
 
-  var modal      = overlay.querySelector('.project-modal');
-  var closeBtn   = document.getElementById('projectClose');
-  var slidesWrap = document.getElementById('projSlides');
-  var dotsWrap   = document.getElementById('projDots');
-  var prevBtn    = document.getElementById('projPrev');
-  var nextBtn    = document.getElementById('projNext');
+  var modal    = overlay.querySelector('.project-modal');
+  var closeBtn = document.getElementById('projectClose');
+  var ctaBtn   = document.getElementById('projCTA');   // keep the original node so its quiz handler survives
 
-  var tagEl      = document.getElementById('projTag');
-  var titleEl    = document.getElementById('projTitle');
-  var clientEl   = document.getElementById('projClient');
-  var durationEl = document.getElementById('projDuration');
-  var overviewEl = document.getElementById('projOverview');
-  var requestEl  = document.getElementById('projRequest');
-  var challengeEl= document.getElementById('projChallenge');
-  var solutionEl = document.getElementById('projSolution');
-  var resultsEl  = document.getElementById('projResults');
-  var toolsEl    = document.getElementById('projTools');
-  var ctaBtn     = document.getElementById('projCTA');
-
-  var THUMB_CLASSES = ['thumb-1','thumb-2','thumb-3'];
-
-  var PROJECTS_DATA = {
+    var PROJECTS_DATA = {
     'northstar-dashboard': {
       tag:'Data Analytics', title:'Northstar Sales Dashboard',
       client:'Northstar Distribution (40-person sales team)', duration:'6 weeks',
@@ -683,67 +670,202 @@ function mailtoFallback(subject, bodyText){
     }
   };
 
-  var current = null; // slug
-  var slideIndex = 0;
+  // ---------- rebuild the modal body (the close button and CTA nodes are reused) ----------
+  var SECTIONS = [['Request','Client Request','projRequest'],['Challenge','Challenge','projChallenge'],['Solution','Solution','projSolution'],['Results','Results','projResults']];
+  modal.innerHTML = '';
+  if(closeBtn) modal.appendChild(closeBtn);
+  modal.insertAdjacentHTML('beforeend',
+    '<div class="proj-stage">'+
+      '<div class="proj-carousel" id="projCarousel">'+
+        '<div class="proj-slides" id="projSlides"></div>'+
+        '<button type="button" class="proj-arrow proj-prev" id="projPrev" aria-label="Previous">‹</button>'+
+        '<button type="button" class="proj-arrow proj-next" id="projNext" aria-label="Next">›</button>'+
+        '<span class="proj-count" id="projCount"></span>'+
+        '<div class="proj-dots" id="projDots"></div>'+
+      '</div>'+
+      '<div class="proj-capbar" id="projCaption" hidden></div>'+
+      '<div class="proj-thumbs" id="projThumbs"></div>'+
+    '</div>'+
+    '<div class="proj-body">'+
+      '<span class="project-tag" id="projTag"></span>'+
+      '<h3 id="projTitle"></h3>'+
+      '<div class="proj-meta" id="projMeta"></div>'+
+      '<div class="proj-actions"><a class="btn btn-primary" id="projLiveLink" target="_blank" rel="noopener noreferrer" hidden>Visit project ↗</a></div>'+
+      '<div class="proj-overview rich" id="projOverview"></div>'+
+      SECTIONS.map(function(s){ return '<div class="proj-section" id="sec'+s[0]+'"><h4>'+s[1]+'</h4><div class="rich" id="'+s[2]+'"></div></div>'; }).join('')+
+      '<div class="proj-section" id="secTools"><h4>Tools &amp; Technologies</h4><div class="proj-tools" id="projTools"></div></div>'+
+      '<div class="proj-section" id="secDocs"><h4>Documents</h4><div class="proj-files" id="projDocs"></div></div>'+
+      '<div class="proj-section" id="secLinks"><h4>Links</h4><div class="proj-files" id="projLinks"></div></div>'+
+      '<div class="proj-foot" id="projFoot"></div>'+
+    '</div>');
+  var foot = document.getElementById('projFoot');
+  if(ctaBtn) foot.appendChild(ctaBtn);
 
-  function renderSlides(images){
-    slidesWrap.innerHTML = '';
-    dotsWrap.innerHTML = '';
-    images.forEach(function(img, i){
-      var slide = document.createElement('div');
-      slide.className = 'proj-slide ' + THUMB_CLASSES[i % THUMB_CLASSES.length] + (i === 0 ? ' active' : '');
-      slide.innerHTML = '<span class="proj-icon">'+img.icon+'</span><span class="proj-cap">'+img.cap+'</span>';
-      slidesWrap.appendChild(slide);
+  var $ = function(id){ return document.getElementById(id); };
+  var slidesWrap=$('projSlides'), dotsWrap=$('projDots'), thumbsWrap=$('projThumbs'), capEl=$('projCaption'), countEl=$('projCount'), carousel=$('projCarousel');
+  var prevBtn=$('projPrev'), nextBtn=$('projNext');
 
-      var dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = 'proj-dot' + (i === 0 ? ' active' : '');
-      dot.setAttribute('data-index', i);
-      dotsWrap.appendChild(dot);
+  // ---------- turn a stored project (CMS row or demo data) into what the modal needs ----------
+  function normalizeProject(p){
+    var media = K.normMedia(p.media);
+    var gallery = media.filter(function(m){ return m.type==='image' || m.type==='video'; });
+    if(!gallery.length && Array.isArray(p.images)){          // demo data: [{icon, cap}]
+      gallery = p.images.map(function(i){ return {type:'icon', icon:i.icon||'📁', title:i.cap||''}; });
+    }
+    if(!gallery.length && K.safeUrl(p.image_url)) gallery = [{type:'image', url:K.safeUrl(p.image_url), title:p.title||''}];
+    if(!gallery.length) gallery = [{type:'icon', icon:p.icon||'📁', title:p.title||''}];
+    var tools = Array.isArray(p.tools) ? p.tools : String(p.tools||'').split(',');
+    return {
+      tag:p.tag||p.category||'Project', title:p.title||'Project', client:p.client||'', duration:p.duration||'', role:p.role||'',
+      overview:p.overview||p.summary||'', request:p.request||'', challenge:p.challenge||'', solution:p.solution||'', results:p.results||'',
+      tools:tools.map(function(x){ return String(x).trim(); }).filter(Boolean),
+      gallery:gallery,
+      docs:media.filter(function(m){ return m.type==='document'; }),
+      links:media.filter(function(m){ return m.type==='link'; }),
+      url:K.safeUrl(p.project_url)
+    };
+  }
+  window.__normalizeProject = normalizeProject;
+
+  // ---------- gallery ----------
+  var items = [], slideIndex = 0;
+
+  function videoIdle(slide, it){
+    var v = K.video(it.url); slide.classList.remove('playing'); slide.innerHTML = '';
+    if(!v) return;
+    if(v.kind === 'file'){
+      var el = document.createElement('video');
+      el.src = v.src; el.controls = true; el.preload = 'metadata'; el.playsInline = true;
+      slide.appendChild(el); return;
+    }
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'proj-play'; btn.setAttribute('aria-label', 'Play video'+(it.title?': '+it.title:''));
+    if(v.poster) btn.style.backgroundImage = 'url("'+v.poster+'")';
+    btn.innerHTML = '<span class="proj-play-ic">▶</span>'+(v.embed?'':'<span class="proj-play-note">Opens in a new tab</span>');
+    btn.addEventListener('click', function(){
+      if(v.embed){
+        slide.innerHTML = '<iframe src="'+K.esc(v.embed)+'" title="'+K.esc(it.title||'Project video')+'" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+        slide.classList.add('playing');
+      } else window.open(v.src, '_blank', 'noopener');
     });
+    slide.appendChild(btn);
+  }
+
+  function thumbFor(it){
+    if(it.type==='image') return '<img src="'+K.esc(it.url)+'" alt="" loading="lazy">';
+    if(it.type==='video'){ var v=K.video(it.url); return (v&&v.poster ? '<img src="'+K.esc(v.poster)+'" alt="" loading="lazy">' : '')+'<span class="proj-thumb-play">▶</span>'; }
+    return '<span>'+K.esc(it.icon||'📁')+'</span>';
+  }
+
+  function buildGallery(list, title){
+    items = list; slideIndex = 0;
+    slidesWrap.innerHTML = ''; dotsWrap.innerHTML = ''; thumbsWrap.innerHTML = '';
+    list.forEach(function(it, i){
+      var s = document.createElement('div');
+      s.className = 'proj-slide'+(it.type==='icon' ? ' thumb-'+(i%3+1) : '')+(i===0?' active':'');
+      if(it.type==='image'){
+        var a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'proj-zoom'; a.title = 'Open full size';
+        var img = document.createElement('img'); img.src = it.url; img.alt = it.title || title; img.loading = i ? 'lazy' : 'eager';
+        a.appendChild(img); s.appendChild(a);
+      } else if(it.type==='video'){
+        videoIdle(s, it);
+      } else {
+        s.innerHTML = '<span class="proj-icon">'+K.esc(it.icon||'📁')+'</span>'+(it.title?'<span class="proj-cap">'+K.esc(it.title)+'</span>':'');
+      }
+      slidesWrap.appendChild(s);
+      var dot = document.createElement('button'); dot.type = 'button'; dot.className = 'proj-dot'+(i===0?' active':''); dot.setAttribute('data-index', i); dot.setAttribute('aria-label', 'Show item '+(i+1));
+      dotsWrap.appendChild(dot);
+      var th = document.createElement('button'); th.type = 'button'; th.className = 'proj-thumb'+(i===0?' active':''); th.setAttribute('data-index', i); th.setAttribute('aria-label', 'Show item '+(i+1));
+      th.innerHTML = thumbFor(it); thumbsWrap.appendChild(th);
+    });
+    carousel.classList.toggle('single', list.length < 2);
+    thumbsWrap.hidden = list.length < 2;
+    updateMeta();
+  }
+
+  function updateMeta(){
+    var it = items[slideIndex] || {};
+    var cap = it.type==='icon' ? '' : (it.title || '');
+    capEl.textContent = cap; capEl.hidden = !cap;
+    countEl.textContent = items.length > 1 ? (slideIndex+1)+' / '+items.length : '';
   }
 
   function goToSlide(i){
     var slides = slidesWrap.querySelectorAll('.proj-slide');
-    var dots = dotsWrap.querySelectorAll('.proj-dot');
-    if(slides.length === 0) return;
+    if(!slides.length) return;
+    var prev = slideIndex;
     slideIndex = (i + slides.length) % slides.length;
+    if(prev !== slideIndex && items[prev] && items[prev].type==='video'){   // stop whatever was playing
+      var v = slides[prev].querySelector('video'); if(v) v.pause(); else videoIdle(slides[prev], items[prev]);
+    }
     slides.forEach(function(s, idx){ s.classList.toggle('active', idx === slideIndex); });
-    dots.forEach(function(d, idx){ d.classList.toggle('active', idx === slideIndex); });
+    dotsWrap.querySelectorAll('.proj-dot').forEach(function(x, idx){ x.classList.toggle('active', idx === slideIndex); });
+    var ths = thumbsWrap.querySelectorAll('.proj-thumb');
+    ths.forEach(function(x, idx){ x.classList.toggle('active', idx === slideIndex); });
+    if(ths[slideIndex] && ths[slideIndex].scrollIntoView) ths[slideIndex].scrollIntoView({block:'nearest', inline:'nearest'});
+    updateMeta();
   }
 
+  // ---------- documents & links ----------
+  var DOC_KIND = {pdf:'PDF document', doc:'Word document', docx:'Word document', ppt:'Presentation', pptx:'Presentation', key:'Presentation',
+    xls:'Spreadsheet', xlsx:'Spreadsheet', csv:'Spreadsheet', numbers:'Spreadsheet', txt:'Text file', rtf:'Text file', zip:'Archive', pages:'Document'};
+  function fileCard(href, ic, title, sub, go){
+    return '<a class="proj-file" href="'+K.esc(href)+'" target="_blank" rel="noopener noreferrer">'+
+      '<span class="proj-file-ic">'+ic+'</span>'+
+      '<span class="proj-file-t"><b>'+K.esc(title)+'</b><small>'+K.esc(sub)+'</small></span>'+
+      '<span class="proj-file-go">'+go+' ↗</span></a>';
+  }
+  function docHtml(it){
+    var e = K.ext(it.url);
+    return fileCard(it.url, K.esc((e||'file').toUpperCase().slice(0,4)), it.title || K.fileName(it.url) || 'Document', DOC_KIND[e] || 'Document', e==='pdf' ? 'View' : 'Download');
+  }
+  function linkHtml(it){
+    var h = K.host(it.url);
+    return fileCard(it.url, '🔗', it.title || h || it.url, it.description || h || it.url, 'Open');
+  }
+
+  // ---------- open / close ----------
+  function setRich(el, html){ el.innerHTML = html; }
   function openProject(slug){
-    var data = PROJECTS_DATA[slug];
-    if(!data) return;
-    current = slug;
-    slideIndex = 0;
+    var raw = PROJECTS_DATA[slug];
+    if(!raw) return;
+    var d = normalizeProject(raw);
 
-    tagEl.textContent = data.tag;
-    titleEl.textContent = data.title;
-    clientEl.textContent = data.client;
-    durationEl.textContent = data.duration;
-    overviewEl.textContent = data.overview;
-    requestEl.textContent = data.request;
-    challengeEl.textContent = data.challenge;
-    solutionEl.textContent = data.solution;
-    resultsEl.textContent = data.results;
+    $('projTag').textContent = d.tag;
+    $('projTitle').textContent = d.title;
 
-    toolsEl.innerHTML = '';
-    data.tools.forEach(function(t){
-      var span = document.createElement('span');
-      span.textContent = t;
-      toolsEl.appendChild(span);
+    var meta = [];
+    if(d.client)   meta.push('<span>🏢 Client: <b>'+K.esc(d.client)+'</b></span>');
+    if(d.duration) meta.push('<span>⏱️ Duration: <b>'+K.esc(d.duration)+'</b></span>');
+    if(d.role)     meta.push('<span>🧑‍💻 Role: <b>'+K.esc(d.role)+'</b></span>');
+    $('projMeta').innerHTML = meta.join(''); $('projMeta').hidden = !meta.length;
+
+    var live = $('projLiveLink'); live.href = d.url || '#'; live.hidden = !d.url;
+
+    var ov = K.render(d.overview); setRich($('projOverview'), ov); $('projOverview').hidden = !ov;
+    SECTIONS.forEach(function(s){
+      var key = s[0].toLowerCase(), html = K.render(d[key]);
+      setRich($(s[2]), html); $('sec'+s[0]).hidden = !html;
     });
 
-    renderSlides(data.images);
+    var tw = $('projTools'); tw.innerHTML = '';
+    d.tools.forEach(function(t){ var sp = document.createElement('span'); sp.textContent = t; tw.appendChild(sp); });
+    $('secTools').hidden = !d.tools.length;
+
+    $('projDocs').innerHTML  = d.docs.map(docHtml).join('');   $('secDocs').hidden  = !d.docs.length;
+    $('projLinks').innerHTML = d.links.map(linkHtml).join(''); $('secLinks').hidden = !d.links.length;
+
+    buildGallery(d.gallery, d.title);
 
     overlay.classList.add('open');
     document.body.style.overflow = 'hidden';
+    modal.scrollTop = 0;
   }
 
   function closeProject(){
     overlay.classList.remove('open');
     document.body.style.overflow = '';
+    buildGallery([], '');          // unload videos so nothing keeps playing in the background
   }
 
   window.__openProject = openProject; window.__projectsData = PROJECTS_DATA;
@@ -759,23 +881,30 @@ function mailtoFallback(subject, bodyText){
 
   prevBtn.addEventListener('click', function(){ goToSlide(slideIndex - 1); });
   nextBtn.addEventListener('click', function(){ goToSlide(slideIndex + 1); });
-  dotsWrap.addEventListener('click', function(e){
-    var dot = e.target.closest('.proj-dot');
-    if(dot) goToSlide(parseInt(dot.getAttribute('data-index'), 10));
-  });
+  dotsWrap.addEventListener('click', function(e){ var b = e.target.closest('.proj-dot'); if(b) goToSlide(parseInt(b.getAttribute('data-index'), 10)); });
+  thumbsWrap.addEventListener('click', function(e){ var b = e.target.closest('.proj-thumb'); if(b) goToSlide(parseInt(b.getAttribute('data-index'), 10)); });
 
-  closeBtn.addEventListener('click', closeProject);
+  // swipe on touch screens
+  (function(){
+    var x0 = null;
+    carousel.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, {passive:true});
+    carousel.addEventListener('touchend', function(e){
+      if(x0 === null) return;
+      var dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if(Math.abs(dx) > 50) goToSlide(slideIndex + (dx < 0 ? 1 : -1));
+    }, {passive:true});
+  })();
+
+  if(closeBtn) closeBtn.addEventListener('click', closeProject);
   overlay.addEventListener('click', function(e){ if(e.target === overlay) closeProject(); });
   document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape' && overlay.classList.contains('open')) closeProject();
-    if(overlay.classList.contains('open')){
-      if(e.key === 'ArrowRight') goToSlide(slideIndex + 1);
-      if(e.key === 'ArrowLeft') goToSlide(slideIndex - 1);
-    }
+    if(!overlay.classList.contains('open')) return;
+    if(e.key === 'Escape') closeProject();
+    if(e.target && /^(INPUT|TEXTAREA|VIDEO)$/.test(e.target.tagName)) return;
+    if(e.key === 'ArrowRight') goToSlide(slideIndex + 1);
+    if(e.key === 'ArrowLeft')  goToSlide(slideIndex - 1);
   });
-  if(ctaBtn){
-    ctaBtn.addEventListener('click', closeProject);
-  }
+  if(ctaBtn) ctaBtn.addEventListener('click', closeProject);
 })();
 
 // ==========================================================

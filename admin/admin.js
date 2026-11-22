@@ -12,9 +12,10 @@ $('#who').textContent=ses.user.email;
 var STATUS=['new','read','replied','done','archived'];
 var T={
  projects:{label:'Projects',order:'sort',asc:1,cols:['title','category','featured','published'],fields:[
-  ['title','text','req'],['slug','text','req','Unique, lowercase, e.g. my-project'],['category','select',['data','web','uiux','branding']],['tag','text'],['client','text'],['duration','text'],
-  ['summary','textarea','','Shown on the project card'],['overview','textarea'],['request','textarea'],['challenge','textarea'],['solution','textarea'],['results','textarea'],
-  ['tools','text','','Comma-separated'],['icon','text','','An emoji'],['image_url','text','','Optional thumbnail URL'],['featured','bool','','Show on home page (first 3 featured)'],['published','bool'],['sort','number']]},
+  ['title','text','req'],['slug','text','req','Unique, lowercase, e.g. my-project'],['category','select',['data','web','uiux','branding']],['tag','text'],['client','text','','Client or company'],['duration','text','','e.g. Jan 2025 – Mar 2025'],['role','text','','Your role on the project'],
+  ['summary','textarea','','Plain text shown on the project card'],['overview','rich','','Keeps your bullets, numbering and formatting'],['request','rich'],['challenge','rich'],['solution','rich'],['results','rich'],
+  ['tools','text','','Comma-separated'],['project_url','text','','Main link, shown as a “Visit project” button'],['media','media','','Images, videos, documents and links'],
+  ['icon','text','','An emoji, used when there is no image'],['image_url','text','','Optional card thumbnail (defaults to the first image)'],['featured','bool','','Show on home page (first 3 featured)'],['published','bool'],['sort','number']]},
  services:{label:'Services',order:'sort',asc:1,cols:['icon','title','published'],fields:[
   ['title','text','req'],['description','textarea'],['icon','text','','Emoji. Used when no image is set'],['image_url','text','','Optional image. Overrides the icon'],['color','select',['blue','violet','magenta','teal','orange']],['includes','textarea','','Comma-separated list'],['published','bool'],['sort','number']]},
  reviews:{label:'Reviews',cols:['name','rating','message','approved'],fields:[
@@ -71,23 +72,25 @@ function form(row){
   md.innerHTML='<form class="dlg"><h3>'+(row?'Edit':'New')+' · '+c.label+'</h3>'+c.fields.map(function(f){
     var n=f[0],ty=f[1],v=row?row[n]:undefined,h=f[3]?' <small>('+f[3]+')</small>':'',rq=f[2]==='req'?' required':'';
     if(ty==='bool') return '<label class="chk"><input type="checkbox" name="'+n+'"'+((row?v:true)?' checked':'')+'> '+n.replace(/_/g,' ')+h+'</label>';
+    if(ty==='rich') return '<div class="fld"><span class="lbl">'+n.replace(/_/g,' ')+h+'</span><textarea name="'+n+'" data-rich data-ph="Start typing. Use the toolbar, press Tab to indent a list item, or type “- ” or “1. ” to start a list.">'+esc(v)+'</textarea></div>';
+    if(ty==='media') return '<div class="fld"><span class="lbl">'+n.replace(/_/g,' ')+h+'</span><textarea name="'+n+'" data-media hidden>'+esc(JSON.stringify(Array.isArray(v)?v:[]))+'</textarea></div>';
     var inp;
     if(ty==='textarea'||ty==='json') inp='<textarea name="'+n+'"'+rq+'>'+esc(ty==='json'&&v!=null?JSON.stringify(v):v)+'</textarea>';
     else if(ty==='select') inp='<select name="'+n+'">'+f[2].map(function(o){return '<option'+(o===v?' selected':'')+'>'+o+'</option>';}).join('')+'</select>';
     else inp=(n==='image_url'?'<span class="up-row"><small class="muted">Upload an image to fill the URL automatically</small><input type="file" accept="image/*" data-up="'+n+'"></span>':'')+'<input name="'+n+'" type="'+(ty==='number'?'number':ty==='datetime'?'datetime-local':'text')+'" value="'+esc(v==null?'':(ty==='datetime'?dtl(v):v))+'"'+rq+((row&&n===pk)?' readonly':'')+'>';
     return '<label>'+n.replace(/_/g,' ')+h+inp+'</label>';
   }).join('')+'<div class="foot"><button type="button" class="btn ghost" id="x">Cancel</button><button class="btn">Save</button></div></form>';
-  md.hidden=false; $('#x').onclick=function(){md.hidden=true;}; wireUploads(md);
+  md.hidden=false; $('#x').onclick=function(){md.hidden=true;}; wireUploads(md); if(window.ProjectEditor) ProjectEditor.mount(md,sb,toast);
   md.querySelector('form').onsubmit=async function(e){
     e.preventDefault(); var fd=new FormData(e.target), o={};
     try{ c.fields.forEach(function(f){ var n=f[0],ty=f[1],v=fd.get(n);
       if(ty==='bool') o[n]=!!e.target.elements[n].checked;
       else if(ty==='datetime') o[n]=v?new Date(v).toISOString():null;
       else if(ty==='number') o[n]=v===''?null:Number(v);
-      else if(ty==='json') o[n]=v.trim()?JSON.parse(v):null;
+      else if(ty==='json'||ty==='media') o[n]=v.trim()?JSON.parse(v):(ty==='media'?[]:null);
       else o[n]=(v===''&&f[2]!=='req')?null:v; }); }catch(x){ toast('Invalid JSON in a field'); return; }
     var r=row?await sb.from(cur).update(o).eq(pk,row[pk]):await sb.from(cur).insert(o);
-    if(r.error){ toast(r.error.message); return; }
+    if(r.error){ toast(r.error.message+(cur==='projects'&&/media|role|project_url/.test(r.error.message)?' — run supabase-project-upgrade.sql in the Supabase SQL Editor first':'')); return; }
     md.hidden=true; toast('Saved'); log((row?'Updated ':'Created ')+c.label.toLowerCase()+(o.title||o.name?': '+(o.title||o.name):'')); show(cur);
   };
 }

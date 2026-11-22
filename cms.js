@@ -25,11 +25,13 @@
   if(pGrid||pPage) fetchRecords('projects',qs).then(function(rows){
     if(!rows.length) return;
     rows.forEach(function(p){
-      if(window.__projectsData) window.__projectsData[p.slug]={tag:p.tag,title:p.title,client:p.client,duration:p.duration,overview:p.overview,request:p.request,challenge:p.challenge,solution:p.solution,results:p.results,
-        tools:(p.tools||'').split(',').map(function(x){return x.trim();}).filter(Boolean),images:[{icon:p.icon||'📁',cap:p.title}]};
+      if(window.__projectsData) window.__projectsData[p.slug]=p;
     });
     var card=function(p,i){
-      var th=p.image_url?'<img src="'+esc(p.image_url)+'" alt="" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:54px">'+esc(p.icon||'📁')+'</span>';
+      var cv=p.image_url, vid=null;
+      if(!cv && window.ProjectKit){ var ms=ProjectKit.normMedia(p.media), im=ms.filter(function(m){return m.type==='image';})[0], vd=ms.filter(function(m){return m.type==='video';})[0];
+        if(im) cv=im.url; else if(vd){ vid=ProjectKit.video(vd.url); cv=vid&&vid.poster; } }
+      var th=cv?'<img src="'+esc(cv)+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:54px">'+esc(p.icon||'📁')+'</span>';
       return '<div class="project-card in-view" data-cat="'+esc(p.category)+'"><div class="project-thumb thumb-'+(i%3+1)+'">'+th+'</div><div class="project-body"><span class="project-tag">'+esc(p.tag)+'</span><h3>'+esc(p.title)+'</h3><p>'+esc(p.summary||p.overview)+'</p><a href="#" class="project-link" data-cms-project="'+esc(p.slug)+'">View case study →</a></div></div>';
     };
     if(pGrid){ var f=rows.filter(function(p){return p.featured;}); pGrid.innerHTML=(f.length?f:rows.slice(0,3)).map(card).join(''); }

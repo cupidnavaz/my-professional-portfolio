@@ -358,3 +358,18 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
   <sub>Built with HTML, CSS, JavaScript, Postgres, and a focus on bringing data, design, and delivery together.</sub>
 </div>
 
+
+---
+
+## Project case studies (LinkedIn-style overview)
+
+Each project opens in a full overview: a media gallery (images + videos), your own formatted text, then documents and links.
+
+**One-time setup:** run `supabase-project-upgrade.sql` in the Supabase SQL Editor (adds `role`, `project_url`, `media`).
+
+**Adding a project:** Admin → Projects → New / Edit.
+- **Overview, Request, Challenge, Solution, Results** are rich-text editors. Bullets, numbering, nesting (Tab / Shift+Tab), bold, italic, underline, sub-headings, quotes and links are displayed exactly as written. Typing `- ` or `1. ` starts a list; pasting from Google Docs, Notion or a text outline keeps its structure. Empty sections are hidden automatically.
+- **Media** lets you add multiple images (auto-shrunk if large), a video file or a YouTube / Vimeo / Loom / Google Drive link, documents (PDF, Word, PowerPoint, Excel, ZIP…) and links. Use ↑ ↓ to reorder; images and videos form the gallery, documents and links appear as cards below it.
+- **Project URL** adds a "Visit project" button. The card thumbnail defaults to the first image.
+
+Notes: Supabase limits upload size per file (50 MB by default), so use a YouTube/Vimeo link for long videos. Files: `project-kit.js` (shared editor + sanitiser), `admin/project-editor.js` (media manager), modal code in `script.js`.
